@@ -8,73 +8,93 @@ local function ValidButton(button)
 	return button == "B" or button == "Y"
 end
 
-local function ResolveSpell(spell)
-	if C_Spell and C_Spell.GetSpellInfo then
-		local info = C_Spell.GetSpellInfo(spell)
-
-		if info then
-			return info.name
-		end
-	elseif GetSpellInfo then
-		return GetSpellInfo(spell)
-	end
-
-	return nil
-end
-
+-- Names remain supported for old assignments and slash commands.
+-- Exact IDs from the picker preserve individual ranks.
 function CP:SetSpell(button, spell)
 	if InCombatLockdown() then
 		self:Log("Cannot assign spells during combat.")
-		return
+		return false
 	end
 
 	if not ValidButton(button) then
 		self:Log("Invalid button. Use B or Y.")
-		return
+		return false
 	end
 
-	if spell == "" then
+	if spell == nil or spell == "" then
 		self:Log("Please specify a spell.")
-		return
+		return false
 	end
 
-	local spellName = ResolveSpell(spell)
-
-	if not spellName then
-		self:Log("Spell not found: " .. spell)
-		return
+	local id = tonumber(spell)
+	local value = id or spell
+	local found
+	if C_Spell and C_Spell.GetSpellInfo then
+		local info = C_Spell.GetSpellInfo(value)
+		found = info and info.name
+	elseif GetSpellInfo then
+		found = GetSpellInfo(value)
 	end
 
-	self.db.spells[button] = spellName
+	if not found then
+		self:Log("Spell not found: " .. tostring(spell))
+		return false
+	end
+
+	if id then
+		-- Numeric IDs must correspond to an active learned spell.
+		local known = false
+		for _, entry in ipairs(self:GetLearnedSpells()) do
+			if entry.id == id then
+				known = true
+				break
+			end
+		end
+		if not known then
+			self:Log("Spell ID is not in the active spellbook: " .. tostring(id))
+			return false
+		end
+	end
+
+	self.db.spells[button] = id or found
 	self:ApplyBindings()
 
-	self:Log(button .. " assigned to " .. spellName)
+	local name, rank = self:DescribeSpell(self.db.spells[button])
+	self:Log(button .. " assigned to " .. name .. (rank ~= "" and (" (" .. rank .. ")") or ""))
+	if self.RefreshConfig then self:RefreshConfig() end
+	return true
 end
 
 function CP:ClearSpell(button)
 	if InCombatLockdown() then
 		self:Log("Cannot clear spells during combat.")
-		return
+		return false
 	end
 
 	if not ValidButton(button) then
 		self:Log("Invalid button. Use B or Y.")
-		return
+		return false
 	end
 
 	self.db.spells[button] = nil
 	self:ApplyBindings()
-
 	self:Log(button .. " assignment cleared.")
+	if self.RefreshConfig then self:RefreshConfig() end
+	return true
 end
 
 function CP:ListSpells()
 	self:Log("Current spell assignments:")
-
 	for _, button in ipairs({"B", "Y"}) do
 		local spell = self.db.spells[button]
-
-		self:Log(button .. ": " .. (spell or "Native binding"))
+		if spell then
+			local name, rank = self:DescribeSpell(spell)
+			local suffix = rank ~= "" and (" (" .. rank .. ")") or ""
+			if type(spell) == "number" then suffix = suffix .. " [" .. spell .. "]" end
+			self:Log(button .. ": " .. name .. suffix)
+		else
+			self:Log(button .. ": Native binding")
+		end
 	end
 end
 
@@ -107,8 +127,8 @@ end
 function CP:PrintHelp()
 	self:Log("Available commands:")
 
-	print("/cpad set B <spell>")
-	print("/cpad set Y <spell>")
+	print("/cpad set B <spell name or ID>")
+	print("/cpad set Y <spell name or ID>")
 	print("/cpad clear B")
 	print("/cpad clear Y")
 	print("/cpad list")

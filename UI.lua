@@ -1,214 +1,290 @@
 local _, CP = ...
 
-local frame = CreateFrame(
-	"Frame",
-	"CombatPadConfigFrame",
-	UIParent,
-	"BackdropTemplate"
-)
-
-frame:SetSize(360, 240)
+-- All visual widgets are ordinary, non-secure frames. Only the owner of
+-- the temporary navigation bindings needs secure combat cleanup.
+local SOLID = "Interface\\Buttons\\WHITE8X8"
+local ROW_COUNT = 7
+local SLOT_NAMES = {"B", "Y"}
+local SLOT_COLORS = {{0.72, 0.20, 0.23}, {0.72, 0.57, 0.17}}
+local frame = CreateFrame("Frame", "CombatPadConfigFrame", UIParent, "BackdropTemplate")
+frame:SetSize(450, 510)
 frame:SetPoint("CENTER")
 frame:SetFrameStrata("DIALOG")
 frame:EnableMouse(true)
-
-frame:SetBackdrop({
-	bgFile = "Interface\\Buttons\\WHITE8X8",
-	edgeFile = "Interface\\Buttons\\WHITE8X8",
-	edgeSize = 1
-})
-
-frame:SetBackdropColor(0.06, 0.06, 0.08, 0.97)
-frame:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+frame:SetBackdrop({bgFile = SOLID, edgeFile = SOLID, edgeSize = 1})
+frame:SetBackdropColor(0.055, 0.067, 0.09, 0.98)
+frame:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
 frame:Hide()
 
-local navigationHandler = CreateFrame(
-	"Frame",
-	"CombatPadNavigationHandler",
-	UIParent,
-	"SecureHandlerStateTemplate"
-)
-
+-- Preserve the previously tested secure cleanup mechanism.
+local navigationHandler = CreateFrame("Frame", "CombatPadNavigationHandler", UIParent, "SecureHandlerStateTemplate")
 navigationHandler:SetAttribute("_onstate-combat", [[
-	if newstate == "active" then
-		self:ClearBindings()
-	end
+	if newstate == "active" then self:ClearBindings() end
 ]])
+RegisterStateDriver(navigationHandler, "combat", "[combat] active; inactive")
 
-RegisterStateDriver(
-	navigationHandler,
-	"combat",
-	"[combat] active; inactive"
-)
+local function Text(parent, font, point, relative, relativePoint, x, y)
+	local label = parent:CreateFontString(nil, "OVERLAY", font)
+	label:SetPoint(point, relative, relativePoint, x, y)
+	label:SetJustifyH("LEFT")
+	return label
+end
 
-local title = frame:CreateFontString(
-	nil,
-	"OVERLAY",
-	"GameFontNormalLarge"
-)
-
-title:SetPoint("TOP", 0, -20)
+local title = Text(frame, "GameFontNormalLarge", "TOPLEFT", frame, "TOPLEFT", 22, -20)
 title:SetText("CombatPad")
+title:SetTextColor(0.41, 0.80, 0.94)
+local version = Text(frame, "GameFontHighlightSmall", "TOPRIGHT", frame, "TOPRIGHT", -22, -25)
+version:SetText("v" .. CP.version)
+local line = frame:CreateTexture(nil, "ARTWORK")
+line:SetColorTexture(0.28, 0.32, 0.38, 1)
+line:SetPoint("TOPLEFT", 22, -53)
+line:SetPoint("TOPRIGHT", -22, -53)
+line:SetHeight(1)
+local heading = Text(frame, "GameFontNormal", "TOPLEFT", frame, "TOPLEFT", 22, -68)
+local detail = Text(frame, "GameFontHighlightSmall", "TOPRIGHT", frame, "TOPRIGHT", -22, -70)
+local footer = Text(frame, "GameFontHighlightSmall", "BOTTOMLEFT", frame, "BOTTOMLEFT", 22, 23)
+local hint = Text(frame, "GameFontHighlightSmall", "BOTTOMLEFT", frame, "BOTTOMLEFT", 22, 49)
+hint:SetTextColor(0.64, 0.69, 0.76)
+local empty = Text(frame, "GameFontHighlight", "CENTER", frame, "CENTER", 0, 0)
+empty:Hide()
 
-local selected = 1
-local entries = {}
+local mode = "slots"
+local slotIndex = 1
+local spellIndex = 1
+local offset = 0
+local spells = {}
+local spellError
+local slotRows, spellRows = {}, {}
+local Refresh, OpenPicker, Confirm, Back, Clear, Navigate
 
-local function RefreshSelection()
-	for index, entry in ipairs(entries) do
-		if index == selected then
-			entry:SetBackdropColor(0.3, 0.25, 0.1, 1)
-			entry:SetBackdropBorderColor(1, 0.8, 0.2, 1)
-		else
-			entry:SetBackdropColor(0.12, 0.12, 0.15, 1)
-			entry:SetBackdropBorderColor(0.3, 0.3, 0.3, 1)
+local function MakeRow(height, y)
+	local row = CreateFrame("Button", nil, frame, "BackdropTemplate")
+	row:SetSize(406, height)
+	row:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, y)
+	row:SetBackdrop({bgFile = SOLID, edgeFile = SOLID, edgeSize = 1})
+	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	row:Hide()
+	return row
+end
+
+local function Paint(row, focused)
+	if focused then
+		row:SetBackdropColor(0.22, 0.18, 0.11, 1)
+		row:SetBackdropBorderColor(0.87, 0.71, 0.39, 1)
+	else
+		row:SetBackdropColor(0.105, 0.13, 0.17, 1)
+		row:SetBackdropBorderColor(0.22, 0.26, 0.32, 1)
+	end
+end
+
+local function Icon(row, size, x)
+	local icon = row:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(size, size)
+	icon:SetPoint("LEFT", row, "LEFT", x, 0)
+	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	return icon
+end
+
+for i = 1, #SLOT_NAMES do
+	local index = i
+	local row = MakeRow(76, -105 - (i - 1) * 90)
+	local glyph = Text(row, "GameFontNormalLarge", "LEFT", row, "LEFT", 15, 0)
+	glyph:SetText(SLOT_NAMES[i])
+	glyph:SetTextColor(unpack(SLOT_COLORS[i]))
+	row.icon = Icon(row, 46, 44)
+	row.label = Text(row, "GameFontHighlightLarge", "TOPLEFT", row, "TOPLEFT", 104, -14)
+	row.label:SetWidth(280)
+	row.label:SetWordWrap(false)
+	row.sub = Text(row, "GameFontHighlightSmall", "BOTTOMLEFT", row, "BOTTOMLEFT", 104, 14)
+	row.sub:SetTextColor(0.68, 0.72, 0.78)
+	row:SetScript("OnClick", function(_, mouseButton)
+		if InCombatLockdown() or mode ~= "slots" then return end
+		slotIndex = index
+		if mouseButton == "RightButton" then Clear() else OpenPicker() end
+	end)
+	slotRows[i] = row
+end
+
+for i = 1, ROW_COUNT do
+	local index = i
+	local row = MakeRow(46, -100 - (i - 1) * 50)
+	row.icon = Icon(row, 32, 9)
+	row.label = Text(row, "GameFontHighlight", "TOPLEFT", row, "TOPLEFT", 51, -7)
+	row.label:SetWidth(280)
+	row.label:SetWordWrap(false)
+	row.sub = Text(row, "GameFontHighlightSmall", "BOTTOMLEFT", row, "BOTTOMLEFT", 51, 7)
+	row.sub:SetTextColor(0.64, 0.69, 0.76)
+	row.mark = Text(row, "GameFontNormalSmall", "RIGHT", row, "RIGHT", -10, 0)
+	row.mark:SetTextColor(0.50, 0.83, 0.54)
+	row:SetScript("OnClick", function(_, mouseButton)
+		if InCombatLockdown() or mode ~= "picker" or mouseButton ~= "LeftButton" then return end
+		if spells[offset + index] then
+			spellIndex = offset + index
+			Confirm()
+		end
+	end)
+	spellRows[i] = row
+end
+
+local function KeepSelectionVisible()
+	if spellIndex <= offset then offset = spellIndex - 1 end
+	if spellIndex > offset + ROW_COUNT then offset = spellIndex - ROW_COUNT end
+	offset = math.max(0, math.min(offset, #spells - ROW_COUNT))
+end
+
+Refresh = function()
+	if not frame:IsShown() then return end
+	for _, row in ipairs(slotRows) do row:Hide() end
+	for _, row in ipairs(spellRows) do row:Hide() end
+	empty:Hide()
+
+	if mode == "slots" then
+		heading:SetText("COMBAT ASSIGNMENTS")
+		detail:SetText("OUT OF COMBAT")
+		footer:SetText("D-Pad: Navigate    |cff75ce87A|r: Select    |cff83b9ffX|r: Clear    |cffff8383B|r: Close")
+		hint:SetText("Native trigger layers remain unchanged.")
+		for i, row in ipairs(slotRows) do
+			local name, rank, icon = CP:DescribeSpell(CP.db.spells[SLOT_NAMES[i]])
+			row.label:SetText(name)
+			row.sub:SetText(rank ~= "" and rank or "Combat spell")
+			row.icon:SetTexture(icon)
+			Paint(row, i == slotIndex)
+			row:Show()
+		end
+	else
+		heading:SetText("SELECT SPELL FOR " .. SLOT_NAMES[slotIndex])
+		detail:SetText(#spells > 0 and (spellIndex .. " / " .. #spells) or "0 spells")
+		footer:SetText("D-Pad: Navigate    |cff75ce87A|r: Assign    |cffff8383B|r: Back")
+		hint:SetText("Choose a learned spell and rank.")
+		if #spells == 0 then
+			empty:SetText(spellError or "No active learned spells found.")
+			empty:Show()
+			return
+		end
+		KeepSelectionVisible()
+		for i, row in ipairs(spellRows) do
+			local entry = spells[offset + i]
+			if entry then
+				row.label:SetText(entry.name)
+				row.sub:SetText(entry.rank ~= "" and (entry.rank .. (entry.category ~= "" and ("  /  " .. entry.category) or "")) or entry.category)
+				row.icon:SetTexture(entry.icon)
+				row.mark:SetText(CP.db.spells[SLOT_NAMES[slotIndex]] == entry.id and "Set" or "")
+				Paint(row, offset + i == spellIndex)
+				row:Show()
+			end
 		end
 	end
 end
 
-for index, button in ipairs({"B", "Y"}) do
-	local entry = CreateFrame(
-		"Button",
-		nil,
-		frame,
-		"BackdropTemplate"
-	)
-
-	entry:SetSize(300, 50)
-	entry:SetPoint("TOP", 0, -55 - ((index - 1) * 60))
-
-	entry:SetBackdrop({
-		bgFile = "Interface\\Buttons\\WHITE8X8",
-		edgeFile = "Interface\\Buttons\\WHITE8X8",
-		edgeSize = 1
-	})
-
-	local label = entry:CreateFontString(
-		nil,
-		"OVERLAY",
-		"GameFontNormal"
-	)
-
-	label:SetPoint("CENTER")
-	label:SetText("Configure " .. button)
-
-	entry:SetScript("OnClick", function()
-		selected = index
-		RefreshSelection()
-		CP:Log("Selected " .. button)
-	end)
-
-	entries[index] = entry
+OpenPicker = function()
+	if InCombatLockdown() then return end
+	spells, spellError = CP:GetLearnedSpells()
+	mode, spellIndex, offset = "picker", 1, 0
+	local assigned = CP.db.spells[SLOT_NAMES[slotIndex]]
+	for i, entry in ipairs(spells) do
+		if assigned == entry.id or assigned == entry.name then
+			spellIndex = i
+			break
+		end
+	end
+	Refresh()
 end
 
-local footer = frame:CreateFontString(
-	nil,
-	"OVERLAY",
-	"GameFontNormalSmall"
-)
-
-footer:SetPoint("BOTTOM", 0, 20)
-footer:SetText("D-Pad: Navigate    A: Select    B: Close")
-
-local function Navigate(direction)
-	selected = ((selected - 1 + direction) % #entries) + 1
-	RefreshSelection()
+Confirm = function()
+	if InCombatLockdown() or not frame:IsShown() then return end
+	if mode == "slots" then
+		OpenPicker()
+	elseif spells[spellIndex] and CP:SetSpell(SLOT_NAMES[slotIndex], spells[spellIndex].id) then
+		mode = "slots"
+		Refresh()
+	end
 end
 
-local function Confirm()
-	entries[selected]:Click()
+Back = function()
+	if mode == "picker" then
+		mode = "slots"
+		Refresh()
+	else
+		frame:Hide()
+	end
 end
 
-local function CreateInputButton(name, callback)
+Clear = function()
+	if mode == "slots" and not InCombatLockdown() and frame:IsShown() then
+		CP:ClearSpell(SLOT_NAMES[slotIndex])
+	end
+end
+
+Navigate = function(direction)
+	if mode == "slots" then
+		slotIndex = ((slotIndex - 1 + direction) % #SLOT_NAMES) + 1
+	elseif #spells > 0 then
+		spellIndex = math.max(1, math.min(#spells, spellIndex + direction))
+	end
+	Refresh()
+end
+
+local function Input(name, callback)
 	local button = CreateFrame("Button", name, frame)
 	button:RegisterForClicks("AnyUp")
-	button:SetScript("OnClick", callback)
-
-	return button
+	button:SetScript("OnClick", function()
+		if frame:IsShown() and not InCombatLockdown() then callback() end
+	end)
 end
 
-CreateInputButton("CombatPadUIUp", function()
-	Navigate(-1)
+Input("CombatPadUIUp", function() Navigate(-1) end)
+Input("CombatPadUIDown", function() Navigate(1) end)
+Input("CombatPadUIConfirm", Confirm)
+Input("CombatPadUICancel", Back)
+Input("CombatPadUIClear", Clear)
+
+frame:EnableMouseWheel(true)
+frame:SetScript("OnMouseWheel", function(_, delta)
+	if not InCombatLockdown() then Navigate(delta > 0 and -1 or 1) end
 end)
 
-CreateInputButton("CombatPadUIDown", function()
-	Navigate(1)
+local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+close:SetPoint("TOPRIGHT", -2, -2)
+close:SetScript("OnClick", function() frame:Hide() end)
+version:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -40, -25)
+
+frame:SetScript("OnShow", function()
+	if InCombatLockdown() then frame:Hide(); return end
+	mode, slotIndex, spellIndex, offset = "slots", 1, 1, 0
+	Refresh()
+	SetOverrideBindingClick(navigationHandler, true, "PADDUP", "CombatPadUIUp")
+	SetOverrideBindingClick(navigationHandler, true, "PADDDOWN", "CombatPadUIDown")
+	SetOverrideBindingClick(navigationHandler, true, "PAD1", "CombatPadUIConfirm")
+	SetOverrideBindingClick(navigationHandler, true, "PAD2", "CombatPadUICancel")
+	SetOverrideBindingClick(navigationHandler, true, "PAD3", "CombatPadUIClear")
 end)
 
-CreateInputButton("CombatPadUIConfirm", Confirm)
-
-CreateInputButton("CombatPadUICancel", function()
-	frame:Hide()
-end)
-
-frame:SetScript("OnShow", function(self)
-	selected = 1
-	RefreshSelection()
-
-	SetOverrideBindingClick(
-		navigationHandler, true, "PADDUP",
-		"CombatPadUIUp"
-	)
-
-	SetOverrideBindingClick(
-		navigationHandler, true, "PADDDOWN",
-		"CombatPadUIDown"
-	)
-
-	SetOverrideBindingClick(
-		navigationHandler, true, "PAD1",
-		"CombatPadUIConfirm"
-	)
-
-	SetOverrideBindingClick(
-		navigationHandler, true, "PAD2",
-		"CombatPadUICancel"
-	)
-end)
-
-frame:SetScript("OnHide", function(self)
-	if not InCombatLockdown() then
-		ClearOverrideBindings(navigationHandler)
-	end
+frame:SetScript("OnHide", function()
+	if not InCombatLockdown() then ClearOverrideBindings(navigationHandler) end
 end)
 
 local events = CreateFrame("Frame")
-
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
-
 events:SetScript("OnEvent", function(_, event)
 	if event == "PLAYER_REGEN_DISABLED" then
 		if frame:IsShown() then
 			frame:Hide()
 			CP:Log("Configuration closed due to combat")
 		end
-
-	elseif event == "PLAYER_REGEN_ENABLED" then
-		if not frame:IsShown() then
-			ClearOverrideBindings(navigationHandler)
-		end
+	elseif event == "PLAYER_REGEN_ENABLED" and not frame:IsShown() then
+		ClearOverrideBindings(navigationHandler)
 	end
 end)
 
-function CP:ToggleConfig()
-	self:Log("ToggleConfig called")
-	self:Log("Lockdown: " .. tostring(InCombatLockdown()))
-	self:Log("Window shown: " .. tostring(frame:IsShown()))
-	self:Log(
-		"Navigation state: " ..
-		tostring(navigationHandler:GetAttribute("state-combat"))
-	)
+function CP:RefreshConfig()
+	Refresh()
+end
 
+function CP:ToggleConfig()
 	if InCombatLockdown() then
 		self:Log("Configuration unavailable during combat.")
 		return
 	end
-
-	if frame:IsShown() then
-		frame:Hide()
-		self:Log("Window hidden")
-	else
-		frame:Show()
-		self:Log("Window shown")
-	end
+	if frame:IsShown() then frame:Hide() else frame:Show() end
 end
