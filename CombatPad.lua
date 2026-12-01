@@ -26,6 +26,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 		CP.db = CombatPadDB
 
 		CP:InitializeBindings()
+		CP:InitializeMinimapButton()
 
 		CP:Log("Version " .. CP.version .. " initialized")
 		self:UnregisterEvent("ADDON_LOADED")

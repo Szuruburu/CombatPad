@@ -10,4 +10,5 @@ Bindings.lua
 Spellbook.lua
 Config.lua
 UI.lua
+Minimap.lua
 Debug.lua
