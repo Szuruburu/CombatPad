@@ -2,19 +2,21 @@ local _, CP = ...
 
 -- All visual widgets are ordinary, non-secure frames. Only the owner of
 -- the temporary navigation bindings needs secure combat cleanup.
-local SOLID = "Interface\\Buttons\\WHITE8X8"
 local ROW_COUNT = 7
 local SLOT_NAMES = {"B", "Y"}
 local SLOT_COLORS = {{0.72, 0.20, 0.23}, {0.72, 0.57, 0.17}}
-local frame = CreateFrame("Frame", "CombatPadConfigFrame", UIParent, "BackdropTemplate")
+local frame = CreateFrame("Frame", "CombatPadConfigFrame", UIParent, "ButtonFrameTemplate")
+frame:Hide()
 frame:SetSize(450, 510)
 frame:SetPoint("CENTER")
 frame:SetFrameStrata("DIALOG")
 frame:EnableMouse(true)
-frame:SetBackdrop({bgFile = SOLID, edgeFile = SOLID, edgeSize = 1})
-frame:SetBackdropColor(0.055, 0.067, 0.09, 0.98)
-frame:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
-frame:Hide()
+ButtonFrameTemplate_HidePortrait(frame)
+frame.TitleContainer.TitleText:SetText("CombatPad")
+frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
+frame.Inset:ClearAllPoints()
+frame.Inset:SetPoint("TOPLEFT", 9, -32)
+frame.Inset:SetPoint("BOTTOMRIGHT", -9, 68)
 
 -- Preserve the previously tested secure cleanup mechanism.
 local navigationHandler = CreateFrame("Frame", "CombatPadNavigationHandler", UIParent, "SecureHandlerStateTemplate")
@@ -30,22 +32,14 @@ local function Text(parent, font, point, relative, relativePoint, x, y)
 	return label
 end
 
-local title = Text(frame, "GameFontNormalLarge", "TOPLEFT", frame, "TOPLEFT", 22, -20)
-title:SetText("CombatPad")
-title:SetTextColor(0.41, 0.80, 0.94)
-local version = Text(frame, "GameFontHighlightSmall", "TOPRIGHT", frame, "TOPRIGHT", -22, -25)
+local version = Text(frame.TitleContainer, "GameFontHighlightSmall", "RIGHT", frame.TitleContainer, "RIGHT", -32, 0)
 version:SetText("v" .. CP.version)
-local line = frame:CreateTexture(nil, "ARTWORK")
-line:SetColorTexture(0.28, 0.32, 0.38, 1)
-line:SetPoint("TOPLEFT", 22, -53)
-line:SetPoint("TOPRIGHT", -22, -53)
-line:SetHeight(1)
-local heading = Text(frame, "GameFontNormal", "TOPLEFT", frame, "TOPLEFT", 22, -68)
-local detail = Text(frame, "GameFontHighlightSmall", "TOPRIGHT", frame, "TOPRIGHT", -22, -70)
+local heading = Text(frame.Inset, "GameFontNormal", "TOPLEFT", frame.Inset, "TOPLEFT", 13, -13)
+local detail = Text(frame.Inset, "GameFontHighlightSmall", "TOPRIGHT", frame.Inset, "TOPRIGHT", -13, -15)
 local footer = Text(frame, "GameFontHighlightSmall", "BOTTOMLEFT", frame, "BOTTOMLEFT", 22, 23)
 local hint = Text(frame, "GameFontHighlightSmall", "BOTTOMLEFT", frame, "BOTTOMLEFT", 22, 49)
 hint:SetTextColor(0.64, 0.69, 0.76)
-local empty = Text(frame, "GameFontHighlight", "CENTER", frame, "CENTER", 0, 0)
+local empty = Text(frame.Inset, "GameFontHighlight", "CENTER", frame.Inset, "CENTER", 0, 0)
 empty:Hide()
 
 local mode = "slots"
@@ -58,40 +52,50 @@ local slotRows, spellRows = {}, {}
 local Refresh, OpenPicker, Confirm, Back, Clear, Navigate
 
 local function MakeRow(height, y)
-	local row = CreateFrame("Button", nil, frame, "BackdropTemplate")
+	local row = CreateFrame("Button", nil, frame.Inset)
 	row:SetSize(406, height)
-	row:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, y)
-	row:SetBackdrop({bgFile = SOLID, edgeFile = SOLID, edgeSize = 1})
+	row:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 13, y)
+	-- Keep the Blizzard list highlight visible for controller focus.
+	row.selection = row:CreateTexture(nil, "BACKGROUND")
+	row.selection:SetAllPoints()
+	row.selection:SetTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
+	row.selection:SetBlendMode("ADD")
+	row.selection:SetVertexColor(0.8, 0.6, 0.24, 0.55)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	row:Hide()
 	return row
 end
 
-local function Paint(row, focused)
-	if focused then
-		row:SetBackdropColor(0.22, 0.18, 0.11, 1)
-		row:SetBackdropBorderColor(0.87, 0.71, 0.39, 1)
-	else
-		row:SetBackdropColor(0.105, 0.13, 0.17, 1)
-		row:SetBackdropBorderColor(0.22, 0.26, 0.32, 1)
-	end
-end
+local function SpellIcon(row, size, x)
+	-- Scale the spellbook's 40-unit slot and its 36-unit icon together.
+	local slot = CreateFrame("Frame", nil, row)
+	slot:SetSize(size, size)
+	slot:SetPoint("LEFT", row, "LEFT", x, 0)
+	local scale = size / 40
+	local icon = slot:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(36 * scale, 36 * scale)
+	icon:SetPoint("CENTER")
 
-local function Icon(row, size, x)
-	local icon = row:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(size, size)
-	icon:SetPoint("LEFT", row, "LEFT", x, 0)
-	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	local mask = slot:CreateMaskTexture()
+	mask:SetTexture(nil, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAtlas("spellbook-item-spellicon-mask")
+	mask:SetAllPoints(icon)
+	icon:AddMaskTexture(mask)
+
+	local border = slot:CreateTexture(nil, "OVERLAY")
+	border:SetAtlas("spellbook-item-iconframe")
+	border:SetPoint("TOPLEFT", slot, "TOPLEFT", -11 * scale, scale)
+	border:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", scale, -7 * scale)
 	return icon
 end
 
 for i = 1, #SLOT_NAMES do
 	local index = i
-	local row = MakeRow(76, -105 - (i - 1) * 90)
+	local row = MakeRow(76, -48 - (i - 1) * 90)
 	local glyph = Text(row, "GameFontNormalLarge", "LEFT", row, "LEFT", 15, 0)
 	glyph:SetText(SLOT_NAMES[i])
 	glyph:SetTextColor(unpack(SLOT_COLORS[i]))
-	row.icon = Icon(row, 46, 44)
+	row.icon = SpellIcon(row, 46, 52)
 	row.label = Text(row, "GameFontHighlightLarge", "TOPLEFT", row, "TOPLEFT", 104, -14)
 	row.label:SetWidth(280)
 	row.label:SetWordWrap(false)
@@ -107,8 +111,8 @@ end
 
 for i = 1, ROW_COUNT do
 	local index = i
-	local row = MakeRow(46, -100 - (i - 1) * 50)
-	row.icon = Icon(row, 32, 9)
+	local row = MakeRow(46, -42 - (i - 1) * 50)
+	row.icon = SpellIcon(row, 32, 13)
 	row.label = Text(row, "GameFontHighlight", "TOPLEFT", row, "TOPLEFT", 51, -7)
 	row.label:SetWidth(280)
 	row.label:SetWordWrap(false)
@@ -148,7 +152,7 @@ Refresh = function()
 			row.label:SetText(name)
 			row.sub:SetText(rank ~= "" and rank or "Combat spell")
 			row.icon:SetTexture(icon)
-			Paint(row, i == slotIndex)
+			row.selection:SetShown(i == slotIndex)
 			row:Show()
 		end
 	else
@@ -169,7 +173,7 @@ Refresh = function()
 				row.sub:SetText(entry.rank ~= "" and (entry.rank .. (entry.category ~= "" and ("  /  " .. entry.category) or "")) or entry.category)
 				row.icon:SetTexture(entry.icon)
 				row.mark:SetText(CP.db.spells[SLOT_NAMES[slotIndex]] == entry.id and "Set" or "")
-				Paint(row, offset + i == spellIndex)
+				row.selection:SetShown(offset + i == spellIndex)
 				row:Show()
 			end
 		end
@@ -242,11 +246,6 @@ frame:EnableMouseWheel(true)
 frame:SetScript("OnMouseWheel", function(_, delta)
 	if not InCombatLockdown() then Navigate(delta > 0 and -1 or 1) end
 end)
-
-local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-close:SetPoint("TOPRIGHT", -2, -2)
-close:SetScript("OnClick", function() frame:Hide() end)
-version:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -40, -25)
 
 frame:SetScript("OnShow", function()
 	if InCombatLockdown() then frame:Hide(); return end
