@@ -2,7 +2,9 @@
 ## Title: CombatPad
 ## Notes: Context-sensitive controller bindings
 ## Author: Szu
-## Version: 0.0.2
-## SavedVariables: CombatPadDB
+## Version: 0.0.4
+## SavedVariablesPerCharacter: CombatPadDB
 
 CombatPad.lua
+Bindings.lua
+Config.lua
