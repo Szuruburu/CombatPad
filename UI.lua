@@ -3,6 +3,9 @@ local _, CP = ...
 -- All visual widgets are ordinary, non-secure frames. Only the owner of
 -- the temporary navigation bindings needs secure combat cleanup.
 local ROW_COUNT = 7
+local SPELL_COLUMNS = 2
+local ROW_WIDTH = 406
+local COLUMN_GAP = 8
 local SLOT_NAMES = {"B", "Y"}
 local SLOT_COLORS = {{0.72, 0.20, 0.23}, {0.72, 0.57, 0.17}}
 local frame = CreateFrame("Frame", "CombatPadConfigFrame", UIParent, "ButtonFrameTemplate")
@@ -42,19 +45,15 @@ hint:SetTextColor(0.64, 0.69, 0.76)
 local empty = Text(frame.Inset, "GameFontHighlight", "CENTER", frame.Inset, "CENTER", 0, 0)
 empty:Hide()
 
-local mode = "slots"
 local slotIndex = 1
-local spellIndex = 1
-local offset = 0
-local spells = {}
-local spellError
-local slotRows, spellRows = {}, {}
+local spellList, rankList
+local slotRows = {}
 local Refresh, OpenPicker, Confirm, Back, Clear, Navigate
 
-local function MakeRow(height, y)
+local function MakeRow(height, y, width, x)
 	local row = CreateFrame("Button", nil, frame.Inset)
-	row:SetSize(406, height)
-	row:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 13, y)
+	row:SetSize(width or ROW_WIDTH, height)
+	row:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 13 + (x or 0), y)
 	-- Keep the Blizzard list highlight visible for controller focus.
 	row.selection = row:CreateTexture(nil, "BACKGROUND")
 	row.selection:SetAllPoints()
@@ -102,47 +101,72 @@ for i = 1, #SLOT_NAMES do
 	row.sub = Text(row, "GameFontHighlightSmall", "BOTTOMLEFT", row, "BOTTOMLEFT", 104, 14)
 	row.sub:SetTextColor(0.68, 0.72, 0.78)
 	row:SetScript("OnClick", function(_, mouseButton)
-		if InCombatLockdown() or mode ~= "slots" then return end
+		if InCombatLockdown() or spellList then return end
 		slotIndex = index
 		if mouseButton == "RightButton" then Clear() else OpenPicker() end
 	end)
 	slotRows[i] = row
 end
 
-for i = 1, ROW_COUNT do
-	local index = i
-	local row = MakeRow(46, -42 - (i - 1) * 50)
-	row.icon = SpellIcon(row, 32, 13)
-	row.label = Text(row, "GameFontHighlight", "TOPLEFT", row, "TOPLEFT", 51, -7)
-	row.label:SetWidth(280)
-	row.label:SetWordWrap(false)
-	row.sub = Text(row, "GameFontHighlightSmall", "BOTTOMLEFT", row, "BOTTOMLEFT", 51, 7)
-	row.sub:SetTextColor(0.64, 0.69, 0.76)
-	row.mark = Text(row, "GameFontNormalSmall", "RIGHT", row, "RIGHT", -10, 0)
-	row.mark:SetTextColor(0.50, 0.83, 0.54)
-	row:SetScript("OnClick", function(_, mouseButton)
-		if InCombatLockdown() or mode ~= "picker" or mouseButton ~= "LeftButton" then return end
-		if spells[offset + index] then
-			spellIndex = offset + index
-			Confirm()
-		end
-	end)
-	spellRows[i] = row
+local function GridRow(index, columns)
+	return math.floor((index - 1) / columns)
 end
 
-local function KeepSelectionVisible()
-	if spellIndex <= offset then offset = spellIndex - 1 end
-	if spellIndex > offset + ROW_COUNT then offset = spellIndex - ROW_COUNT end
-	offset = math.max(0, math.min(offset, #spells - ROW_COUNT))
+local function MakePickerRows(columns)
+	local rows = {}
+	local width = (ROW_WIDTH - (columns - 1) * COLUMN_GAP) / columns
+	for i = 1, ROW_COUNT * columns do
+		local index = i
+		local column = (i - 1) % columns
+		local row = MakeRow(46, -42 - GridRow(i, columns) * 50, width, column * (width + COLUMN_GAP))
+		row.icon = SpellIcon(row, 32, 13)
+		row.label = Text(row, "GameFontHighlight", "TOPLEFT", row, "TOPLEFT", 51, -7)
+		row.label:SetWidth(width - 61)
+		row.label:SetWordWrap(false)
+		row.sub = Text(row, "GameFontHighlightSmall", "BOTTOMLEFT", row, "BOTTOMLEFT", 51, 7)
+		row.sub:SetWordWrap(false)
+		row.sub:SetTextColor(0.64, 0.69, 0.76)
+		row.mark = Text(row, "GameFontNormalSmall", "BOTTOMRIGHT", row, "BOTTOMRIGHT", -10, 7)
+		row.mark:SetTextColor(0.50, 0.83, 0.54)
+		row:SetScript("OnClick", function(_, mouseButton)
+			if InCombatLockdown() or mouseButton ~= "LeftButton" then return end
+			local list = rankList or spellList
+			if list and list.entries[list.offset + index] then
+				list.index = list.offset + index
+				Confirm()
+			end
+		end)
+		rows[i] = row
+	end
+	return rows
+end
+
+local spellRows = MakePickerRows(SPELL_COLUMNS)
+local rankRows = MakePickerRows(1)
+
+local function KeepSelectionVisible(list, columns)
+	local selectedRow = GridRow(list.index, columns)
+	local firstRow = list.offset / columns
+	if selectedRow < firstRow then firstRow = selectedRow end
+	if selectedRow >= firstRow + ROW_COUNT then firstRow = selectedRow - ROW_COUNT + 1 end
+	list.offset = firstRow * columns
+end
+
+local function FindRank(ranks, assigned)
+	for index, spell in ipairs(ranks) do
+		if spell.id == assigned then return index end
+	end
 end
 
 Refresh = function()
 	if not frame:IsShown() then return end
 	for _, row in ipairs(slotRows) do row:Hide() end
 	for _, row in ipairs(spellRows) do row:Hide() end
+	for _, row in ipairs(rankRows) do row:Hide() end
 	empty:Hide()
 
-	if mode == "slots" then
+	local list = rankList or spellList
+	if not list then
 		heading:SetText("COMBAT ASSIGNMENTS")
 		detail:SetText("OUT OF COMBAT")
 		footer:SetText("D-Pad: Navigate    |cff75ce87A|r: Select    |cff83b9ffX|r: Clear    |cffff8383B|r: Close")
@@ -156,24 +180,49 @@ Refresh = function()
 			row:Show()
 		end
 	else
-		heading:SetText("SELECT SPELL FOR " .. SLOT_NAMES[slotIndex])
-		detail:SetText(#spells > 0 and (spellIndex .. " / " .. #spells) or "0 spells")
-		footer:SetText("D-Pad: Navigate    |cff75ce87A|r: Assign    |cffff8383B|r: Back")
-		hint:SetText("Choose a learned spell and rank.")
-		if #spells == 0 then
-			empty:SetText(spellError or "No active learned spells found.")
+		local count = #list.entries
+		local selected = list.entries[list.index]
+		local chooseRank = not rankList and selected and #selected.ranks > 1
+		local action = chooseRank and "Choose rank" or "Assign"
+		heading:SetText((rankList and "SELECT RANK FOR " or "SELECT SPELL FOR ") .. SLOT_NAMES[slotIndex])
+		detail:SetText(count > 0 and (list.index .. " / " .. count) or "0 spells")
+		footer:SetText("D-Pad: Navigate    |cff75ce87A|r: " .. action .. "    |cffff8383B|r: Back")
+		hint:SetText(rankList and rankList.name or "")
+		if count == 0 then
+			empty:SetText(list.error or "No active learned spells found.")
 			empty:Show()
 			return
 		end
-		KeepSelectionVisible()
-		for i, row in ipairs(spellRows) do
-			local entry = spells[offset + i]
+		KeepSelectionVisible(list, rankList and 1 or SPELL_COLUMNS)
+		local assigned = CP.db.spells[SLOT_NAMES[slotIndex]]
+		for i, row in ipairs(rankList and rankRows or spellRows) do
+			local entry = list.entries[list.offset + i]
 			if entry then
-				row.label:SetText(entry.name)
-				row.sub:SetText(entry.rank ~= "" and (entry.rank .. (entry.category ~= "" and ("  /  " .. entry.category) or "")) or entry.category)
-				row.icon:SetTexture(entry.icon)
-				row.mark:SetText(CP.db.spells[SLOT_NAMES[slotIndex]] == entry.id and "Set" or "")
-				row.selection:SetShown(offset + i == spellIndex)
+				local spell, label, subtitle, isAssigned, hasRanks
+				if rankList then
+					spell = entry
+					label = spell.rank ~= "" and spell.rank or "Unranked"
+					subtitle = spell.category
+					isAssigned = assigned == spell.id
+				else
+					spell = entry.ranks[1]
+					label = spell.name
+					hasRanks = #entry.ranks > 1
+					subtitle = hasRanks and (#entry.ranks .. " ranks") or spell.rank
+					if spell.category ~= "" then
+						subtitle = subtitle ~= "" and (subtitle .. "  /  " .. spell.category) or spell.category
+					end
+					isAssigned = assigned == spell.name or FindRank(entry.ranks, assigned) ~= nil
+				end
+				row.label:SetText(label)
+				row.sub:SetText(subtitle)
+				row.icon:SetTexture(spell.icon)
+				local mark = isAssigned and "Set" or ""
+				if hasRanks then mark = isAssigned and "Set  >" or ">" end
+				row.mark:SetText(mark)
+				local markWidth = mark == "" and 0 or row.mark:GetStringWidth() + 5
+				row.sub:SetWidth(row:GetWidth() - 61 - markWidth)
+				row.selection:SetShown(list.offset + i == list.index)
 				row:Show()
 			end
 		end
@@ -182,13 +231,22 @@ end
 
 OpenPicker = function()
 	if InCombatLockdown() then return end
-	spells, spellError = CP:GetLearnedSpells()
-	mode, spellIndex, offset = "picker", 1, 0
+	local spells, spellError = CP:GetLearnedSpells()
+	local groups, byName = {}, {}
+	spellList = {entries = groups, index = 1, offset = 0, error = spellError}
 	local assigned = CP.db.spells[SLOT_NAMES[slotIndex]]
-	for i, entry in ipairs(spells) do
-		if assigned == entry.id or assigned == entry.name then
-			spellIndex = i
-			break
+	-- The spellbook already orders each spell's ranks highest first.
+	for _, spell in ipairs(spells) do
+		local group = byName[spell.name]
+		if not group then
+			group = {ranks = {}, index = #groups + 1}
+			groups[group.index] = group
+			byName[spell.name] = group
+		end
+		local ranks = group.ranks
+		ranks[#ranks + 1] = spell
+		if assigned == spell.id or assigned == spell.name then
+			spellList.index = group.index
 		end
 	end
 	Refresh()
@@ -196,35 +254,76 @@ end
 
 Confirm = function()
 	if InCombatLockdown() or not frame:IsShown() then return end
-	if mode == "slots" then
+	local list = rankList or spellList
+	if not list then
 		OpenPicker()
-	elseif spells[spellIndex] and CP:SetSpell(SLOT_NAMES[slotIndex], spells[spellIndex].id) then
-		mode = "slots"
+		return
+	end
+	local entry = list.entries[list.index]
+	if not entry then return end
+
+	if not rankList and #entry.ranks > 1 then
+		local assigned = CP.db.spells[SLOT_NAMES[slotIndex]]
+		rankList = {
+			entries = entry.ranks,
+			index = FindRank(entry.ranks, assigned) or 1,
+			offset = 0,
+			name = entry.ranks[1].name
+		}
+		Refresh()
+		return
+	end
+	local spell = rankList and entry or entry.ranks[1]
+	if CP:SetSpell(SLOT_NAMES[slotIndex], spell.id) then
+		spellList, rankList = nil, nil
 		Refresh()
 	end
 end
 
 Back = function()
-	if mode == "picker" then
-		mode = "slots"
-		Refresh()
+	if rankList then
+		rankList = nil
+	elseif spellList then
+		spellList = nil
 	else
 		frame:Hide()
+		return
 	end
+	Refresh()
 end
 
 Clear = function()
-	if mode == "slots" and not InCombatLockdown() and frame:IsShown() then
+	if not spellList and not InCombatLockdown() and frame:IsShown() then
 		CP:ClearSpell(SLOT_NAMES[slotIndex])
 	end
 end
 
-Navigate = function(direction)
-	if mode == "slots" then
+Navigate = function(direction, wrap)
+	local list = rankList or spellList
+	if not list then
 		slotIndex = ((slotIndex - 1 + direction) % #SLOT_NAMES) + 1
-	elseif #spells > 0 then
-		spellIndex = math.max(1, math.min(#spells, spellIndex + direction))
+	elseif #list.entries > 0 then
+		local count = #list.entries
+		if wrap then
+			local columns = rankList and 1 or SPELL_COLUMNS
+			local column = (list.index - 1) % columns + 1
+			local lastRow = GridRow(count - column + 1, columns)
+			local nextRow = (GridRow(list.index, columns) + direction) % (lastRow + 1)
+			list.index = nextRow * columns + column
+		else
+			list.index = math.max(1, math.min(count, list.index + direction))
+		end
 	end
+	Refresh()
+end
+
+local function NavigateAcross()
+	if not spellList or rankList then return end
+	local index = spellList.index
+	-- In two columns, left and right both select the other entry in the row.
+	local neighbor = index + (index % SPELL_COLUMNS == 1 and 1 or -1)
+	if not spellList.entries[neighbor] then return end
+	spellList.index = neighbor
 	Refresh()
 end
 
@@ -236,8 +335,10 @@ local function Input(name, callback)
 	end)
 end
 
-Input("CombatPadUIUp", function() Navigate(-1) end)
-Input("CombatPadUIDown", function() Navigate(1) end)
+Input("CombatPadUIUp", function() Navigate(-1, true) end)
+Input("CombatPadUIDown", function() Navigate(1, true) end)
+Input("CombatPadUILeft", NavigateAcross)
+Input("CombatPadUIRight", NavigateAcross)
 Input("CombatPadUIConfirm", Confirm)
 Input("CombatPadUICancel", Back)
 Input("CombatPadUIClear", Clear)
@@ -249,10 +350,12 @@ end)
 
 frame:SetScript("OnShow", function()
 	if InCombatLockdown() then frame:Hide(); return end
-	mode, slotIndex, spellIndex, offset = "slots", 1, 1, 0
+	slotIndex, spellList, rankList = 1, nil, nil
 	Refresh()
 	SetOverrideBindingClick(navigationHandler, true, "PADDUP", "CombatPadUIUp")
 	SetOverrideBindingClick(navigationHandler, true, "PADDDOWN", "CombatPadUIDown")
+	SetOverrideBindingClick(navigationHandler, true, "PADDLEFT", "CombatPadUILeft")
+	SetOverrideBindingClick(navigationHandler, true, "PADDRIGHT", "CombatPadUIRight")
 	SetOverrideBindingClick(navigationHandler, true, "PAD1", "CombatPadUIConfirm")
 	SetOverrideBindingClick(navigationHandler, true, "PAD2", "CombatPadUICancel")
 	SetOverrideBindingClick(navigationHandler, true, "PAD3", "CombatPadUIClear")
