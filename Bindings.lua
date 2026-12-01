@@ -2,14 +2,17 @@ local _, CP = ...
 
 CP.buttons = {}
 
+CP.buttonOrder = {"B", "Y", "X"}
 CP.buttonKeys = {
 	B = "PAD2",
-	Y = "PAD4"
+	Y = "PAD4",
+	X = "PAD3"
 }
 
 local nativeIndices = {
 	B = 3,
-	Y = 2
+	Y = 2,
+	X = 1
 }
 
 local nativeLayers = {
@@ -82,7 +85,7 @@ function CP:InitializeBindings()
 		"SecureHandlerBaseTemplate"
 	)
 
-	for _, button in ipairs({"B", "Y"}) do
+	for _, button in ipairs(self.buttonOrder) do
 		local spellButton = CreateFrame(
 			"Button",
 			"CombatPadSpell" .. button,
@@ -152,6 +155,15 @@ function CP:InitializeBindings()
 					"LeftButton"
 				)
 			end
+
+			if self:GetAttribute("enabled-X") then
+				self:SetBindingClick(
+					true,
+					"PAD3",
+					"CombatPadSpellX",
+					"LeftButton"
+				)
+			end
 		end
 	]])
 
@@ -163,22 +175,24 @@ function CP:InitializeBindings()
 		"[combat] active; inactive"
 	)
 
-	self:Log("Secure combat router initialized")
+	--self:Log("Secure combat router initialized")
 end
 
-function CP:ResolveNativeButtons(button)
+function CP:GetNativeButton(button, barName)
 	local main = GamepadMainActionBarFrame
 	local page = main and main.PageUnit
 	local bars = page and page.actionBars
+	local bar = bars and bars[barName]
+	local group = bar and bar.Right
+	return group and group["ActionButton" .. nativeIndices[button]]
+end
 
+function CP:ResolveNativeButtons(button)
 	local spellButton = self.buttons[button]
-	local index = nativeIndices[button]
 	local ready = true
 
 	for layer, barName in pairs(nativeLayers) do
-		local bar = bars and bars[barName]
-		local group = bar and bar.Right
-		local native = group and group["ActionButton" .. index]
+		local native = self:GetNativeButton(button, barName)
 		local name = native and native:GetName()
 
 		if name then
@@ -208,7 +222,7 @@ function CP:ApplyBindings()
 		return false
 	end
 
-	for _, button in ipairs({"B", "Y"}) do
+	for _, button in ipairs(self.buttonOrder) do
 		local spell = self.db.spells[button]
 		local ready = self:ResolveNativeButtons(button)
 
@@ -226,6 +240,7 @@ function CP:ApplyBindings()
 		end
 	end
 
+	self:RefreshActionBarIcons()
 	return true
 end
 

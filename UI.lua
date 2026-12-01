@@ -6,8 +6,12 @@ local ROW_COUNT = 7
 local SPELL_COLUMNS = 2
 local ROW_WIDTH = 406
 local COLUMN_GAP = 8
-local SLOT_NAMES = {"B", "Y"}
-local SLOT_COLORS = {{0.72, 0.20, 0.23}, {0.72, 0.57, 0.17}}
+local SLOT_NAMES = {"X", "Y", "B"}
+local SLOT_COLORS = {
+	B = {0.72, 0.20, 0.23},
+	Y = {0.72, 0.57, 0.17},
+	X = {0.36, 0.62, 0.95}
+}
 local frame = CreateFrame("Frame", "CombatPadConfigFrame", UIParent, "ButtonFrameTemplate")
 frame:Hide()
 frame:SetSize(450, 510)
@@ -88,12 +92,12 @@ local function SpellIcon(row, size, x)
 	return icon
 end
 
-for i = 1, #SLOT_NAMES do
+for i, button in ipairs(SLOT_NAMES) do
 	local index = i
 	local row = MakeRow(76, -48 - (i - 1) * 90)
 	local glyph = Text(row, "GameFontNormalLarge", "LEFT", row, "LEFT", 15, 0)
-	glyph:SetText(SLOT_NAMES[i])
-	glyph:SetTextColor(unpack(SLOT_COLORS[i]))
+	glyph:SetText(button)
+	glyph:SetTextColor(unpack(SLOT_COLORS[button]))
 	row.icon = SpellIcon(row, 46, 52)
 	row.label = Text(row, "GameFontHighlightLarge", "TOPLEFT", row, "TOPLEFT", 104, -14)
 	row.label:SetWidth(280)

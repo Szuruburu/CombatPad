@@ -4,10 +4,6 @@ local function Trim(value)
 	return value:match("^%s*(.-)%s*$")
 end
 
-local function ValidButton(button)
-	return button == "B" or button == "Y"
-end
-
 -- Names remain supported for old assignments and slash commands.
 -- Exact IDs from the picker preserve individual ranks.
 function CP:SetSpell(button, spell)
@@ -16,8 +12,8 @@ function CP:SetSpell(button, spell)
 		return false
 	end
 
-	if not ValidButton(button) then
-		self:Log("Invalid button. Use B or Y.")
+	if not self.buttonKeys[button] then
+		self:Log("Invalid button. Use B, Y, or X.")
 		return false
 	end
 
@@ -71,8 +67,8 @@ function CP:ClearSpell(button)
 		return false
 	end
 
-	if not ValidButton(button) then
-		self:Log("Invalid button. Use B or Y.")
+	if not self.buttonKeys[button] then
+		self:Log("Invalid button. Use B, Y, or X.")
 		return false
 	end
 
@@ -85,7 +81,7 @@ end
 
 function CP:ListSpells()
 	self:Log("Current spell assignments:")
-	for _, button in ipairs({"B", "Y"}) do
+	for _, button in ipairs(self.buttonOrder) do
 		local spell = self.db.spells[button]
 		if spell then
 			local name, rank = self:DescribeSpell(spell)
@@ -105,6 +101,7 @@ function CP:PrintStatus()
 		"Combat state: " ..
 		(InCombatLockdown() and "ACTIVE" or "INACTIVE")
 	)
+	self:PrintActionBarIconStatus()
 
 	for _, button in ipairs({
 		"PAD1",
@@ -127,10 +124,8 @@ end
 function CP:PrintHelp()
 	self:Log("Available commands:")
 
-	print("/cpad set B <spell name or ID>")
-	print("/cpad set Y <spell name or ID>")
-	print("/cpad clear B")
-	print("/cpad clear Y")
+	print("/cpad set <B|Y|X> <spell name or ID>")
+	print("/cpad clear <B|Y|X>")
 	print("/cpad list")
 	print("/cpad status")
 	print("/cpad help")
@@ -154,7 +149,7 @@ SlashCmdList["COMBATPAD"] = function(message)
 		local button, spell = arguments:match("^(%S+)%s+(.+)$")
 
 		if not button or not spell then
-			CP:Log("Usage: /cpad set B <spell>")
+			CP:Log("Usage: /cpad set <B|Y|X> <spell>")
 			return
 		end
 
