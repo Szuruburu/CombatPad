@@ -1,10 +1,12 @@
-﻿## Interface: 16001
+## Interface: 16001
 ## Title: CombatPad
 ## Notes: Context-sensitive controller bindings
 ## Author: Szu
-## Version: 0.0.4
+## Version: 0.0.6
 ## SavedVariablesPerCharacter: CombatPadDB
 
 CombatPad.lua
 Bindings.lua
 Config.lua
+UI.lua
+Debug.lua

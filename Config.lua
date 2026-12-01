@@ -1,4 +1,4 @@
-﻿local _, CP = ...
+local _, CP = ...
 
 local function Trim(value)
 	return value:match("^%s*(.-)%s*$")
@@ -86,7 +86,16 @@ function CP:PrintStatus()
 		(InCombatLockdown() and "ACTIVE" or "INACTIVE")
 	)
 
-	for _, button in ipairs({"PAD1", "PAD2", "PAD3", "PAD4"}) do
+	for _, button in ipairs({
+		"PAD1",
+		"PAD2",
+		"PAD3",
+		"PAD4",
+		"PADDUP",
+		"PADDDOWN",
+		"PADDLEFT",
+		"PADDRIGHT"
+	}) do
 		local binding = GetBindingAction(button, true)
 
 		self:Log(button .. ": " .. (
@@ -115,10 +124,13 @@ SlashCmdList["COMBATPAD"] = function(message)
 
 	local command, arguments = message:match("^(%S+)%s*(.*)$")
 
-	command = (command or "list"):lower()
+	command = (command or "config"):lower()
 	arguments = arguments or ""
 
-	if command == "set" then
+	if command == "config" then
+		CP:ToggleConfig()
+
+	elseif command == "set" then
 		local button, spell = arguments:match("^(%S+)%s+(.+)$")
 
 		if not button or not spell then

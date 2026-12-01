@@ -16,6 +16,8 @@
 	],
 	"Lua.diagnostics.globals": [
 		"SlashCmdList",
-		"RegisterStateDriver"
-	]
+		"RegisterStateDriver",
+		"SecureHandlerWrapScript"
+	],
+	"Lua.type.weakUnionCheck": true
 }
