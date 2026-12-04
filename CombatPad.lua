@@ -1,6 +1,6 @@
 local addonName, CP = ...
 
-CP.version = "0.1.0"
+CP.version = "0.1.1"
 
 function CP:Log(message)
 	print("|cff69ccf0CombatPad|r: " .. tostring(message))

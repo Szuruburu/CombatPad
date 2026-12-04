@@ -2,8 +2,10 @@
 ## Title: CombatPad
 ## Notes: Context-sensitive controller bindings
 ## Author: Szu
-## Version: 0.1.0
+## Version: 0.1.1
 ## SavedVariablesPerCharacter: CombatPadDB
+## IconTexture: Interface\AddOns\CombatPad\Media\CombatPad_64.tga
+## AddonCompartmentFunc: CombatPad_OnCompartmentClick
 
 CombatPad.lua
 Bindings.lua

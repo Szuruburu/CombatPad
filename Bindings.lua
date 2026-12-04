@@ -50,23 +50,27 @@ local ROUTER = [[
 	local rt = buttons[self:GetAttribute("cp-rt")]
 	local lb = buttons[self:GetAttribute("cp-lb")]
 	local rb = buttons[self:GetAttribute("cp-rb")]
-
-	-- Shoulder targeting layers require separate handling.
-	if lb or rb then
-		return false
-	end
-
+	local cancel = self:GetAttribute("cp-press-cancel")
 	local layer = (lt and "LT" or "") ..
 		(rt and "RT" or "")
+	local route
 
-	if layer == "" then
+	if lb and rb and layer == "" and cancel then
+		route = "cancel"
+	elseif lb or rb then
+		return false
+	elseif layer ~= "" then
+		route = layer
+	elseif cancel and not self:GetAttribute("cp-use-spell") then
+		route = "cancel"
+	else
 		self:SetAttribute("type", "spell")
 		self:SetAttribute("macrotext", nil)
 		return
 	end
 
-	local press = self:GetAttribute("cp-press-" .. layer)
-	local release = self:GetAttribute("cp-up-" .. layer)
+	local press = self:GetAttribute("cp-press-" .. route)
+	local release = self:GetAttribute("cp-up-" .. route)
 
 	if not press then
 		return false
@@ -138,7 +142,7 @@ function CP:InitializeBindings()
 		self:ClearBindings()
 
 		if newstate == "active" then
-			if self:GetAttribute("enabled-B") then
+			if self:GetAttribute("enabled-B") or self:GetAttribute("enabled-cancel") then
 				self:SetBindingClick(
 					true,
 					"PAD2",
@@ -187,28 +191,19 @@ function CP:GetNativeButton(button, barName)
 	return group and group["ActionButton" .. nativeIndices[button]]
 end
 
+local function SetNativeRoute(spellButton, route, nativeButton)
+	local name = nativeButton and nativeButton:GetName()
+	spellButton:SetAttribute("cp-press-" .. route, name and ("/click " .. name .. " LeftButton true"))
+	spellButton:SetAttribute("cp-up-" .. route, name and ("/click " .. name .. " LeftButton false"))
+	return name ~= nil
+end
+
 function CP:ResolveNativeButtons(button)
 	local spellButton = self.buttons[button]
 	local ready = true
 
 	for layer, barName in pairs(nativeLayers) do
-		local native = self:GetNativeButton(button, barName)
-		local name = native and native:GetName()
-
-		if name then
-			spellButton:SetAttribute(
-				"cp-press-" .. layer,
-				"/click " .. name .. " LeftButton true"
-			)
-
-			spellButton:SetAttribute(
-				"cp-up-" .. layer,
-				"/click " .. name .. " LeftButton false"
-			)
-		else
-			spellButton:SetAttribute("cp-press-" .. layer, nil)
-			spellButton:SetAttribute("cp-up-" .. layer, nil)
-
+		if not SetNativeRoute(spellButton, layer, self:GetNativeButton(button, barName)) then
 			ready = false
 		end
 	end
@@ -222,16 +217,20 @@ function CP:ApplyBindings()
 		return false
 	end
 
+	local b = self.buttons.B
+	local cancelReady = SetNativeRoute(b, "cancel", self:GetNativeButton("B", "topBar"))
+	self.handler:SetAttribute("enabled-cancel", cancelReady)
+
 	for _, button in ipairs(self.buttonOrder) do
 		local spell = self.db.spells[button]
 		local ready = self:ResolveNativeButtons(button)
+		local enabled = spell ~= nil and ready
 
 		self.buttons[button]:SetAttribute("spell", spell)
-
-		self.handler:SetAttribute(
-			"enabled-" .. button,
-			spell ~= nil and ready
-		)
+		self.handler:SetAttribute("enabled-" .. button, enabled)
+		if button == "B" then
+			b:SetAttribute("cp-use-spell", enabled)
+		end
 
 		if spell and not ready then
 			self:Log(

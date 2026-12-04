@@ -4,6 +4,7 @@ local watcher = CreateFrame("Frame")
 watcher:Hide()
 
 local icons = {}
+local cancelIcon
 
 local function CreateSlotIcon(button)
 	-- The native special action artwork draws at BACKGROUND sublevel 1.
@@ -26,16 +27,39 @@ local function IsBaseLayer()
 		and not GamepadMode.IsTargetingModifierDown()
 end
 
+local function UpdateCancelIcon(show)
+	if not cancelIcon then
+		return
+	end
+
+	local texture = cancelIcon.texture
+	local nativeArt = cancelIcon.button.SpecialActionIcon
+	if show and cancelIcon.nativeAlpha == nil then
+		cancelIcon.nativeAlpha = nativeArt:GetAlpha()
+		nativeArt:SetAlpha(0)
+		texture:SetAlpha(1)
+	elseif not show and cancelIcon.nativeAlpha ~= nil then
+		nativeArt:SetAlpha(cancelIcon.nativeAlpha)
+		cancelIcon.nativeAlpha = nil
+		texture:SetAlpha(0)
+	end
+end
+
 local function UpdateIcons()
 	local handler = CP.handler
-	local show = watcher:IsShown() and handler
-		and handler:GetAttribute("state-combat") == "active" and IsBaseLayer()
+	local inCombat = watcher:IsShown() and handler
+		and handler:GetAttribute("state-combat") == "active"
+	local show = inCombat and IsBaseLayer()
 	for button, icon in pairs(icons) do
 		local alpha = show and icon.assigned and handler:GetAttribute("enabled-" .. button) and 1 or 0
 		if icon.texture:GetAlpha() ~= alpha then
 			icon.texture:SetAlpha(alpha)
 		end
 	end
+
+	UpdateCancelIcon(inCombat and handler:GetAttribute("enabled-cancel")
+		and IsKeyDown("PADLSHOULDER") and IsKeyDown("PADRSHOULDER")
+		and not IsKeyDown("PADLTRIGGER") and not IsKeyDown("PADRTRIGGER"))
 end
 
 function CP:PrintActionBarIconStatus()
@@ -79,7 +103,23 @@ function CP:RefreshActionBarIcons()
 		end
 	end
 
-	watcher:SetShown(anyAssigned)
+	local main = GamepadMainActionBarFrame
+	local page = main and main.PageUnit
+	local shortcuts = page and page.actionBars.shortcutsBar
+	local native = shortcuts and shortcuts.faceRightButton
+	if cancelIcon and cancelIcon.button ~= native then
+		UpdateCancelIcon(false)
+		cancelIcon.texture:Hide()
+		cancelIcon = nil
+	end
+	if not cancelIcon and native and native.SlotArt and native.CircleMask
+		and native.SquareMask and native.SpecialActionIcon then
+		local texture = CreateSlotIcon(native)
+		texture:SetAtlas("128-redbutton-exit")
+		cancelIcon = {button = native, texture = texture}
+	end
+
+	watcher:SetShown(anyAssigned or cancelIcon ~= nil)
 	UpdateIcons()
 end
 

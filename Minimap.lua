@@ -24,11 +24,10 @@ function CP:InitializeMinimapButton()
 	background:SetAtlas("ui-hud-minimap-button")
 
 	local icon = button:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(16, 16)
+	icon:SetSize(24, 24)
 	icon:SetPoint("CENTER")
-	icon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
-	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+	icon:SetTexture("Interface\\AddOns\\CombatPad\\Media\\CombatPad_32")
+	icon:SetTexCoord(0, 1, 0, 1)
 
 	local function FollowCursor(self)
 		local centerX, centerY = Minimap:GetCenter()
@@ -73,4 +72,8 @@ function CP:InitializeMinimapButton()
 
 	Minimap:HookScript("OnSizeChanged", RestorePosition)
 	RestorePosition()
+end
+
+function CombatPad_OnCompartmentClick()
+	CP:ToggleConfig()
 end
